@@ -15,7 +15,17 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Union
 import torch
 import torch.utils.data
 import torchvision
-from decord import cpu, VideoReader
+try:
+    from decord import cpu, VideoReader
+    DECORD_AVAILABLE = True
+except ImportError:
+    DECORD_AVAILABLE = False
+    # Dummy classes for when decord is not available
+    class VideoReader:
+        def __init__(self, *args, **kwargs):
+            raise RuntimeError("decord is not available. Please install it or use a different video reader.")
+    def cpu(*args, **kwargs):
+        raise RuntimeError("decord is not available.")
 from iopath.common.file_io import g_pathmgr
 
 from PIL import Image as PILImage

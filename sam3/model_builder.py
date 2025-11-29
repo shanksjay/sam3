@@ -549,6 +549,13 @@ def _setup_device_and_mode(model, device, eval_mode):
     """Setup model device and evaluation mode."""
     if device == "cuda":
         model = model.cuda()
+    elif device == "mps":
+        model = model.to("mps")
+    elif device == "cpu":
+        model = model.cpu()
+    else:
+        # Try to use the device as-is (could be a torch.device object)
+        model = model.to(device)
     if eval_mode:
         model.eval()
     return model
@@ -654,7 +661,7 @@ def build_sam3_video_model(
     geo_encoder_use_img_cross_attn: bool = True,
     strict_state_dict_loading: bool = True,
     apply_temporal_disambiguation: bool = True,
-    device="cuda" if torch.cuda.is_available() else "cpu",
+    device=None,
     compile=False,
 ) -> Sam3VideoInferenceWithInstanceInteractivity:
     """
@@ -667,6 +674,15 @@ def build_sam3_video_model(
     Returns:
         Sam3VideoInferenceWithInstanceInteractivity: The instantiated dense tracking model
     """
+    # Auto-detect device if not specified
+    if device is None:
+        if torch.cuda.is_available():
+            device = "cuda"
+        elif torch.backends.mps.is_available():
+            device = "mps"
+        else:
+            device = "cpu"
+    
     if bpe_path is None:
         bpe_path = os.path.join(
             os.path.dirname(__file__), "..", "assets", "bpe_simple_vocab_16e6.txt.gz"
@@ -787,7 +803,24 @@ def build_sam3_video_model(
     return model
 
 
-def build_sam3_video_predictor(*model_args, gpus_to_use=None, **model_kwargs):
-    return Sam3VideoPredictorMultiGPU(
-        *model_args, gpus_to_use=gpus_to_use, **model_kwargs
-    )
+def build_sam3_video_predictor(*model_args, gpus_to_use=None, device=None, **model_kwargs):
+    # Auto-detect device if not specified
+    if device is None:
+        if torch.cuda.is_available():
+            device = "cuda"
+        elif torch.backends.mps.is_available():
+            device = "mps"
+        else:
+            device = "cpu"
+    
+    # Use MultiGPU only for CUDA with multiple GPUs, otherwise use regular predictor
+    if device == "cuda" and gpus_to_use is not None and len(gpus_to_use) > 1:
+        return Sam3VideoPredictorMultiGPU(
+            *model_args, gpus_to_use=gpus_to_use, **model_kwargs
+        )
+    else:
+        # Use regular predictor for single GPU, CPU, or MPS
+        from sam3.model.sam3_video_predictor import Sam3VideoPredictor
+        return Sam3VideoPredictor(
+            *model_args, device=device, **model_kwargs
+        )
